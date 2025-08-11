@@ -1,0 +1,146 @@
+service: appointment-bk-api-service
+frameworkVersion: '4'
+
+plugins:
+  - serverless-offline
+  - serverless-localstack
+
+provider:
+  name: aws
+  runtime: nodejs18.x
+  region: us-east-1
+  stage: dev
+
+  environment:
+    APPOINTMENTS_TABLE: AppointmentsTable-${self:provider.stage}
+    SNS_TOPIC_ARN: !Ref AppointmentSNSTopic
+    EVENT_BUS_NAME: !Ref AppointmentEventBus
+
+  iamRoleStatements:
+    - Effect: 'Allow'
+      Action:
+        - 'dynamodb:PutItem'
+        - 'dynamodb:UpdateItem'
+        - 'dynamodb:GetItem'
+        - 'dynamodb:Query'
+      Resource:
+        - arn:aws:dynamodb:${self:provider.region}:${self:custom.accountId.${self:provider.stage}, self:custom.accountId.default}:table/${self:provider.environment.APPOINTMENTS_TABLE}
+    - Effect: 'Allow'
+      Action:
+        - 'sns:Publish'
+      Resource: !Ref AppointmentSNSTopic
+    - Effect: 'Allow'
+      Action:
+        - 'events:PutEvents'
+      Resource: !GetAtt AppointmentEventBus.Arn
+
+custom:
+  accountId:
+    local: '000000000000' # ID de cuenta genérico para LocalStack
+    default: '${aws:accountId}' # ID real en AWS
+  serverless-offline:
+    httpPort: 3000
+  localstack:
+    stages:
+      - local
+    host: http://localhost:4566
+
+functions:
+  appointment:
+    handler: src/infrastructure/handlers/appointment.handler
+    events:
+      - http:
+          path: appointments
+          method: post
+      - http:
+          path: appointments/{insuredId}
+          method: get
+      - sqs:
+          arn: !GetAtt ConfirmationSQS.Arn
+          batchSize: 1
+
+  appointment_pe:
+    handler: src/infrastructure/handlers/appointment_pe.handler
+    events:
+      - sqs:
+          arn: !GetAtt SQS_PE.Arn
+          batchSize: 1
+
+  appointment_cl:
+    handler: src/infrastructure/handlers/appointment_cl.handler
+    events:
+      - sqs:
+          arn: !GetAtt SQS_CL.Arn
+          batchSize: 1
+
+resources:
+  Resources:
+    AppointmentsTable:
+      Type: AWS::DynamoDB::Table
+      Properties:
+        TableName: ${self:provider.environment.APPOINTMENTS_TABLE}
+        AttributeDefinitions:
+          - AttributeName: insuredId
+            AttributeType: S
+          - AttributeName: scheduleId
+            AttributeType: N
+        KeySchema:
+          - AttributeName: insuredId
+            KeyType: HASH
+          - AttributeName: scheduleId
+            KeyType: RANGE
+        BillingMode: PAY_PER_REQUEST
+
+    AppointmentSNSTopic:
+      Type: AWS::SNS::Topic
+      Properties:
+        TopicName: appointment-topic-${self:provider.stage}
+
+    SQS_PE:
+      Type: AWS::SQS::Queue
+      Properties:
+        QueueName: sqs-pe-${self:provider.stage}
+
+    SQS_CL:
+      Type: AWS::SQS::Queue
+      Properties:
+        QueueName: sqs-cl-${self:provider.stage}
+
+    SQSPESubscription:
+      Type: AWS::SNS::Subscription
+      Properties:
+        Protocol: sqs
+        Endpoint: !GetAtt SQS_PE.Arn
+        TopicArn: !Ref AppointmentSNSTopic
+        FilterPolicy:
+          countryISO: ["PE"]
+
+    SQSCLSubscription:
+      Type: AWS::SNS::Subscription
+      Properties:
+        Protocol: sqs
+        Endpoint: !GetAtt SQS_CL.Arn
+        TopicArn: !Ref AppointmentSNSTopic
+        FilterPolicy:
+          countryISO: ["CL"]
+
+    AppointmentEventBus:
+      Type: AWS::Events::EventBus
+      Properties:
+        Name: appointment-event-bus-${self:provider.stage}
+
+    ConfirmationSQS:
+      Type: AWS::SQS::Queue
+      Properties:
+        QueueName: confirmation-sqs-${self:provider.stage}
+
+    ConfirmationRule:
+      Type: AWS::Events::Rule
+      Properties:
+        EventBusName: !Ref AppointmentEventBus
+        EventPattern:
+          source: ["appointment-service"]
+          detail-type: ["appointment-completed"]
+        Targets:
+          - Arn: !GetAtt ConfirmationSQS.Arn
+            Id: ConfirmationQueue

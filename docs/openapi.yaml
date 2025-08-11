@@ -1,0 +1,152 @@
+openapi: 3.0.3
+info:
+  title: Appointment Scheduling API
+  version: 1.0.0
+  description: API para agendamiento de citas médicas para asegurados (PE / CL). Diseño API-First.
+servers:
+  - url: https://{stage}.api.example.com
+    variables:
+      stage:
+        default: dev
+
+paths:
+  /appointments:
+    post:
+      summary: Crear solicitud de agendamiento
+      operationId: createAppointment
+      tags:
+        - Appointments
+      requestBody:
+        description: Payload para crear una solicitud de agendamiento
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AppointmentRequest'
+            examples:
+              example1:
+                value:
+                  insuredId: "01234"
+                  scheduleId: 100
+                  centerId: 4
+                  specialtyId: 3
+                  medicId: 4
+                  date: "2024-09-30T12:30:00Z"
+                  countryISO: "PE"
+      responses:
+        '202':
+          description: Agendamiento en proceso
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiResponse'
+        '400':
+          description: Payload inválido
+  /appointments/{insuredId}:
+    get:
+      summary: Listar solicitudes por insuredId
+      operationId: listAppointmentsByInsured
+      tags:
+        - Appointments
+      parameters:
+        - name: insuredId
+          in: path
+          required: true
+          description: Código del asegurado (5 dígitos, con ceros a la izquierda)
+          schema:
+            type: string
+            example: "01234"
+      responses:
+        '200':
+          description: Lista de solicitudes
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/AppointmentResponse'
+        '404':
+          description: No encontrado
+
+components:
+  schemas:
+    AppointmentRequest:
+      type: object
+      required:
+        - insuredId
+        - scheduleId
+        - countryISO
+      properties:
+        insuredId:
+          type: string
+          description: Código del asegurado (hasta 5 dígitos). Se rellenará a 5 chars si es necesario.
+          example: "01234"
+        scheduleId:
+          type: integer
+          description: Identificador del espacio (centro+especialidad+médico+fecha/hora)
+          example: 100
+        centerId:
+          type: integer
+          example: 4
+        specialtyId:
+          type: integer
+          example: 3
+        medicId:
+          type: integer
+          example: 4
+        date:
+          type: string
+          format: date-time
+          example: "2024-09-30T12:30:00Z"
+        countryISO:
+          type: string
+          description: Código del país (PE o CL)
+          enum: [PE, CL]
+          example: PE
+
+    AppointmentResponse:
+      type: object
+      properties:
+        insuredId:
+          type: string
+        scheduleId:
+          type: integer
+        centerId:
+          type: integer
+        specialtyId:
+          type: integer
+        medicId:
+          type: integer
+        date:
+          type: string
+          format: date-time
+        countryISO:
+          type: string
+        status:
+          type: string
+          enum: [pending, completed]
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+
+    ApiResponse:
+      type: object
+      properties:
+        message:
+          type: string
+          example: "Agendamiento en proceso"
+
+  securitySchemes:
+    ApiKeyAuth:
+      type: apiKey
+      in: header
+      name: x-api-key
+
+security:
+  - ApiKeyAuth: []
+tags:
+  - name: Appointments
+    description: Operaciones sobre solicitudes de agendamiento

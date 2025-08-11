@@ -1,0 +1,10 @@
+.gitignore
+.openapi-generator-ignore
+api.ts
+api/apis.ts
+api/appointmentsApi.ts
+git_push.sh
+model/apiResponse.ts
+model/appointmentRequest.ts
+model/appointmentResponse.ts
+model/models.ts
